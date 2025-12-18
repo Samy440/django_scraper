@@ -1,0 +1,67 @@
+{% extends 'scraper/base.html' %}
+
+{% block content %}
+<a href="{% url 'index' %}" class="back-link">← Retour à l'accueil</a>
+
+<h1>📊 Détails de la Session</h1>
+
+<div class="session-item" style="margin-bottom: 30px;">
+    <div class="session-info">
+        <a href="{{ session.url }}" target="_blank" class="session-url">{{ session.url }}</a>
+        <div class="session-meta">
+            <span class="status-indicator {{ session.status }}"></span>
+            Statut: {{ session.get_status_display }} | 
+            Entreprises: {{ session.total_companies }} | 
+            Date: {{ session.created_at|date:"d/m/Y H:i" }}
+        </div>
+        {% if session.error_message %}
+        <div class="alert alert-error" style="margin-top: 10px;">
+            <strong>Erreur:</strong> {{ session.error_message }}
+        </div>
+        {% endif %}
+    </div>
+    {% if session.excel_file %}
+    <a href="{% url 'download_excel' session.id %}" class="btn">📥 Télécharger Excel</a>
+    {% endif %}
+</div>
+
+{% if companies %}
+<h2 style="margin-bottom: 20px;">🏢 Entreprises ({{ companies|length }})</h2>
+
+<table>
+    <thead>
+        <tr>
+            <th>Nom</th>
+            <th>Catégorie/Secteur</th>
+            <th>Email</th>
+            <th>Téléphone</th>
+            <th>Site web</th>
+            <th>Localisation</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for company in companies %}
+        <tr>
+            <td><strong>{{ company.name }}</strong></td>
+            <td>{{ company.category|default:"-" }}</td>
+            <td>{{ company.email|default:"-" }}</td>
+            <td>{{ company.phone|default:"-" }}</td>
+            <td>
+                {% if company.website %}
+                <a href="{{ company.website }}" target="_blank">{{ company.website|truncatechars:40 }}</a>
+                {% else %}
+                -
+                {% endif %}
+            </td>
+            <td>{{ company.location|default:"-" }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="alert alert-info">
+    Aucune entreprise trouvée pour cette session.
+</div>
+{% endif %}
+{% endblock %}
+

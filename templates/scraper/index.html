@@ -1,0 +1,190 @@
+{% extends 'scraper/base.html' %}
+{% load static %}
+
+{% block content %}
+<h1>🤖 Agent IA de Scraping d'Annuaires</h1>
+
+<div class="form-group">
+    <label for="url">URL de l'annuaire d'entreprises :</label>
+    <input type="url" id="url" name="url" placeholder="https://exemple.com/annuaire" required>
+</div>
+
+<button class="btn" id="startBtn" onclick="startScraping()">🚀 Démarrer le Scraping</button>
+{% csrf_token %}
+
+<div id="statusCard" class="status-card">
+    <div id="statusMessage"></div>
+    <div id="progressInfo" style="margin-top: 10px;"></div>
+    <div id="downloadSection" style="margin-top: 15px; display: none;">
+        <a id="downloadLink" class="btn" href="#" download>Télécharger le fichier Excel</a>
+    </div>
+</div>
+
+<div class="sessions-list">
+    <h2 style="margin-bottom: 20px;">📋 Sessions récentes</h2>
+    {% if sessions %}
+        {% for session in sessions %}
+        <div class="session-item">
+            <div class="session-info">
+                <a href="{% url 'session_detail' session.id %}" class="session-url">{{ session.url }}</a>
+                <div class="session-meta">
+                    <span class="status-indicator {{ session.status }}"></span>
+                    Statut: {{ session.get_status_display }} | 
+                    Entreprises: {{ session.total_companies }} | 
+                    Date: {{ session.created_at|date:"d/m/Y H:i" }}
+                </div>
+            </div>
+            {% if session.excel_file %}
+            <a href="{% url 'download_excel' session.id %}" class="btn" style="padding: 8px 20px; font-size: 14px;">📥 Télécharger</a>
+            {% endif %}
+        </div>
+        {% endfor %}
+    {% else %}
+        <p style="color: #666; text-align: center; padding: 20px;">Aucune session pour le moment</p>
+    {% endif %}
+</div>
+
+<script>
+let currentSessionId = null;
+let statusCheckInterval = null;
+
+function startScraping() {
+    const url = document.getElementById('url').value.trim();
+    const startBtn = document.getElementById('startBtn');
+    const statusCard = document.getElementById('statusCard');
+    const statusMessage = document.getElementById('statusMessage');
+    
+    if (!url) {
+        alert('Veuillez entrer une URL valide');
+        return;
+    }
+    
+    startBtn.disabled = true;
+    startBtn.textContent = '⏳ Démarrage...';
+    statusCard.classList.add('active');
+    statusMessage.innerHTML = '<span class="status-indicator pending"></span>Initialisation du scraping...';
+    
+    const csrfToken = getCSRFToken();
+    if (!csrfToken) {
+        alert('Erreur: Token CSRF non trouvé. Veuillez recharger la page.');
+        return;
+    }
+    
+    fetch('/start-scraping/', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-CSRFToken': csrfToken
+        },
+        body: 'url=' + encodeURIComponent(url)
+    })
+    .then(response => response.json())
+    .then(data => {
+        if (data.success) {
+            currentSessionId = data.session_id;
+            checkStatus();
+            statusCheckInterval = setInterval(checkStatus, 2000); // Vérifier toutes les 2 secondes
+        } else {
+            showError(data.error || 'Erreur lors du démarrage');
+            startBtn.disabled = false;
+            startBtn.textContent = '🚀 Démarrer le Scraping';
+        }
+    })
+    .catch(error => {
+        showError('Erreur de connexion: ' + error.message);
+        startBtn.disabled = false;
+        startBtn.textContent = '🚀 Démarrer le Scraping';
+    });
+}
+
+function checkStatus() {
+    if (!currentSessionId) return;
+    
+    fetch(`/check-status/${currentSessionId}/`)
+        .then(response => response.json())
+        .then(data => {
+            const statusMessage = document.getElementById('statusMessage');
+            const progressInfo = document.getElementById('progressInfo');
+            const downloadSection = document.getElementById('downloadSection');
+            const downloadLink = document.getElementById('downloadLink');
+            const startBtn = document.getElementById('startBtn');
+            
+            let statusText = '';
+            let statusClass = data.status;
+            
+            switch(data.status) {
+                case 'pending':
+                    statusText = 'En attente...';
+                    break;
+                case 'processing':
+                    statusText = 'Scraping en cours...';
+                    progressInfo.textContent = `Entreprises trouvées: ${data.total_companies || 0}`;
+                    break;
+                case 'completed':
+                    statusText = 'Scraping terminé avec succès!';
+                    progressInfo.textContent = `Total: ${data.total_companies || 0} entreprises`;
+                    downloadSection.style.display = 'block';
+                    downloadLink.href = `/download/${currentSessionId}/`;
+                    if (statusCheckInterval) {
+                        clearInterval(statusCheckInterval);
+                    }
+                    startBtn.disabled = false;
+                    startBtn.textContent = '🚀 Démarrer le Scraping';
+                    break;
+                case 'failed':
+                    statusText = 'Erreur: ' + (data.error || 'Scraping échoué');
+                    if (statusCheckInterval) {
+                        clearInterval(statusCheckInterval);
+                    }
+                    startBtn.disabled = false;
+                    startBtn.textContent = '🚀 Démarrer le Scraping';
+                    break;
+            }
+            
+            statusMessage.innerHTML = `<span class="status-indicator ${statusClass}"></span>${statusText}`;
+        })
+        .catch(error => {
+            console.error('Erreur lors de la vérification du statut:', error);
+        });
+}
+
+function showError(message) {
+    const statusCard = document.getElementById('statusCard');
+    const statusMessage = document.getElementById('statusMessage');
+    statusCard.classList.add('active');
+    statusMessage.innerHTML = `<span class="status-indicator failed"></span>${message}`;
+}
+
+function getCookie(name) {
+    let cookieValue = null;
+    if (document.cookie && document.cookie !== '') {
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const cookie = cookies[i].trim();
+            if (cookie.substring(0, name.length + 1) === (name + '=')) {
+                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
+                break;
+            }
+        }
+    }
+    return cookieValue;
+}
+
+// Récupérer le token CSRF depuis le cookie ou le meta tag
+function getCSRFToken() {
+    const token = getCookie('csrftoken');
+    if (token) return token;
+    
+    // Essayer de trouver dans un meta tag
+    const metaTag = document.querySelector('meta[name="csrf-token"]');
+    if (metaTag) return metaTag.getAttribute('content');
+    
+    // Essayer de trouver dans un input hidden
+    const input = document.querySelector('input[name="csrfmiddlewaretoken"]');
+    if (input) return input.value;
+    
+    return null;
+}
+</script>
+{% endblock %}
+
